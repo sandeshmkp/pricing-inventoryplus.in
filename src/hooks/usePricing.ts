@@ -7,8 +7,12 @@ import {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 const PRICING_API = 'https://services.inventoryplus.in/get-pricing.php';
-const CACHE_KEY   = 'pricing_cache_v1'; // Cache busting key
-const CACHE_DAYS  = 30; // 30-day TTL for static pricing
+const CACHE_KEY   = 'pricing_cache_v2'; // Cache busting key (v2 invalidates stale cross-region caches)
+const CACHE_DAYS  = 1; // 24-hour TTL so location/pricing stays fresh
+
+/** Normalizes country names (e.g. "United States (US)" -> "united states") for reliable comparison. */
+const normalizeCountryName = (name: string | null | undefined): string =>
+  (name ?? '').replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 
 // ── Cookie helpers ────────────────────────────────────────────────────────────
 export const getCookie = (name: string): string => {
@@ -146,12 +150,14 @@ export const usePricing = (): UsePricingResult => {
 
         const { data, country: apiCountry } = result;
 
-        // Step 3: Validate API country against timezone + locale
+        // Step 3: Validate API country against timezone + locale using normalized names
+        // so backend variants like "United States (US)" match browser "United States".
         const tzCountry  = getCountryFromTimezone();
         const locCountry = getCountryFromLocale();
+        const normApi    = normalizeCountryName(apiCountry);
 
-        const tzMatches  = !tzCountry  || tzCountry  === apiCountry;
-        const locMatches = !locCountry || locCountry === apiCountry;
+        const tzMatches  = !tzCountry  || normalizeCountryName(tzCountry)  === normApi;
+        const locMatches = !locCountry || normalizeCountryName(locCountry) === normApi;
 
         if (!tzMatches && !locMatches && apiCountry) {
           // Step 4: Both disagree → likely VPN → get real country independently
